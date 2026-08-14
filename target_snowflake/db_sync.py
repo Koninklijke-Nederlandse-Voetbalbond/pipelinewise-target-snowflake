@@ -318,7 +318,7 @@ class DbSync:
             role=self.connection_config.get('role', None),
             autocommit=True,
             login_timeout=30,
-            network_timeout=30,
+            network_timeout=60,
             socket_timeout=10,
             session_parameters={
                 # Quoted identifiers should be case sensitive
