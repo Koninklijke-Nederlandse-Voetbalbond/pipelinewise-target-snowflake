@@ -1,9 +1,41 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from pandas._testing import assert_frame_equal
-from pandas import DataFrame
+from pandas import DataFrame, read_parquet
+import pytest
+from pyarrow import ArrowInvalid
 
 import target_snowflake.file_formats.parquet as parquet
+
+
+@pytest.mark.parametrize('compression', [False, True])
+def test_parquet_roundtrip(tmp_path: Path, compression: bool) -> None:
+    """Round-trip flattened values using the installed pandas and Arrow versions."""
+    records = {'a': {'id': 1, 'nested': {'value': 'hello'}, 'nullable': None},
+               'b': {'id': 2, 'nested': {'value': 'world'}, 'nullable': 'present'}}
+    filename = parquet.records_to_file(records, {}, dest_dir=str(tmp_path),
+                                      compression=compression, data_flattening_max_level=1)
+    assert_frame_equal(read_parquet(filename), DataFrame({
+        'id': [1, 2], 'nested__value': ['hello', 'world'], 'nullable': [None, 'present']}))
+    assert filename.endswith('.parquet.gz' if compression else '.parquet')
+
+
+def test_parquet_write_failure_cleans_temporary_file(tmp_path: Path) -> None:
+    """Propagate Arrow conversion errors without leaving an empty batch file."""
+    with patch.object(DataFrame, 'to_parquet', side_effect=ValueError('bad data')):
+        with pytest.raises(ValueError, match='bad data'):
+            parquet.records_to_file({'a': {'value': 1}}, {}, dest_dir=str(tmp_path))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_parquet_rejects_mixed_incompatible_values(tmp_path: Path) -> None:
+    """Propagate a real Arrow conversion failure and remove its temporary file."""
+    records = {'a': {'value': 1}, 'b': {'value': 'not an integer'}}
+    with pytest.raises((ArrowInvalid, TypeError)):
+        parquet.records_to_file(records, {}, dest_dir=str(tmp_path))
+    assert list(tmp_path.iterdir()) == []
 
 
 class TestParquet(unittest.TestCase):

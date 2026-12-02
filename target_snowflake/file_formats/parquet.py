@@ -2,7 +2,7 @@
 import os
 import pandas
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 from tempfile import mkstemp
 
 from target_snowflake import flattening
@@ -74,8 +74,8 @@ def records_to_file(records: Dict,
                     suffix: str = 'parquet',
                     prefix: str = 'batch_',
                     compression: bool = False,
-                    dest_dir: str = None,
-                    data_flattening_max_level: int = 0):
+                    dest_dir: Optional[str] = None,
+                    data_flattening_max_level: int = 0) -> str:
     """
     Transforms a list of dictionaries with records messages to a parquet file
 
@@ -89,7 +89,11 @@ def records_to_file(records: Dict,
         data_flattening_max_level: Max level of auto flattening if a record message has nested objects. (Default: 0)
 
     Returns:
-        Absolute path of the generated parquet file
+        Path of the generated parquet file.
+
+    Raises:
+        Exception: If conversion or writing fails. The temporary file is removed
+            before re-raising; a cleanup failure may replace the original error.
     """
     if dest_dir:
         os.makedirs(dest_dir, exist_ok=True)
@@ -101,9 +105,13 @@ def records_to_file(records: Dict,
         file_suffix = f'.{suffix}'
         parquet_compression = None
 
-    filename = mkstemp(suffix=file_suffix, prefix=prefix, dir=dest_dir)[1]
-
-    dataframe = records_to_dataframe(records, schema, data_flattening_max_level)
-    dataframe.to_parquet(filename, compression=parquet_compression)
+    descriptor, filename = mkstemp(suffix=file_suffix, prefix=prefix, dir=dest_dir)
+    os.close(descriptor)
+    try:
+        dataframe = records_to_dataframe(records, schema, data_flattening_max_level)
+        dataframe.to_parquet(filename, compression=parquet_compression)
+    except Exception:
+        os.remove(filename)
+        raise
 
     return filename

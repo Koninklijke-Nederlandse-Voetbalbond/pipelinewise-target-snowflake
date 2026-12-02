@@ -16,6 +16,33 @@ If you want to run this [Singer Target](https://singer.io) independently please 
 
 ## Install
 
+### Python 3.13 setup
+
+This maintained fork targets Python 3.13 (`>=3.13,<3.14`) for the production
+Meltano environment. Use a separate virtual environment for the target because
+Singer's dependency pins conflict with the Dagster dependency lock.
+
+From this checkout, create an environment and apply the constraints snapshot:
+
+```bash
+python3.13 -m venv ../target-snowflake-venv313
+../target-snowflake-venv313/bin/python -m pip install -c constraints-python313.txt --upgrade pip
+../target-snowflake-venv313/bin/python -m pip install -c constraints-python313.txt --upgrade -e '.[test]'
+../target-snowflake-venv313/bin/python -m pip check
+```
+
+`constraints-python313.txt` records shared package versions from the Dagster
+lock. Constraints apply only when explicitly passed to pip; they do not install
+packages or automatically apply to ordinary installations. The target declares
+pandas and PyArrow directly rather than using the connector's `pandas` extra.
+The following Singer requirements differ from the Dagster lock:
+
+| Package | Target | Root lock | Singer requirement |
+| --- | --- | --- | --- |
+| backoff | 1.10.0 | 2.2.1 | ==1.10.0 |
+| jsonschema | 3.2.0 | 4.26.0 | ==3.2.0 |
+| pytz | 2020.5 | 2026.6 | <2021.0 |
+
 First, make sure Python 3 is installed on your system or follow these
 installation instructions for [Mac](http://docs.python-guide.org/en/latest/starting/install3/osx/) or
 [Ubuntu](https://www.digitalocean.com/community/tutorials/how-to-install-python-3-and-set-up-a-local-programming-environment-on-ubuntu-16-04).
