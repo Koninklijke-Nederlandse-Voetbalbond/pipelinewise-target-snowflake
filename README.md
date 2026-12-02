@@ -16,6 +16,79 @@ If you want to run this [Singer Target](https://singer.io) independently please 
 
 ## Install
 
+### Local Python 3.13 compatibility experiment
+
+This checkout supports Python 3.13 only (`>=3.13,<3.14`); newer interpreters
+have not been validated. It is an isolated local experiment, not a deployment
+upgrade. Existing Meltano remote plugin references are unchanged. In particular,
+do not install this target into the Dagster or a tap environment: Singer's
+dependency pins conflict with the experimental Dagster lock.
+
+From this checkout, create a **separate** environment and apply the constraints
+snapshot (the package index is needed to install dependencies):
+
+```bash
+python3.13 -m venv ../target-snowflake-venv313
+../target-snowflake-venv313/bin/python -m pip install -c constraints-python313.txt --upgrade pip
+../target-snowflake-venv313/bin/python -m pip install -c constraints-python313.txt --upgrade -e '.[test]'
+../target-snowflake-venv313/bin/python -m pip check
+```
+
+`constraints-python313.txt` pins shared installed packages to the versions in
+the local, experimental root `poetry.lock` at the time of this investigation;
+constraints do not themselves install packages. Package metadata is intentionally
+less restrictive than this local snapshot; the constraints file applies only when
+explicitly passed to pip, not during runtime or ordinary installs. On macOS
+ARM with Python 3.13.5 the resolved core versions were NumPy 2.2.6, pandas 2.3.3, PyArrow 26.0.1 and
+Snowflake connector 4.8.1. The target uses pandas directly for Parquet and has
+no direct NumPy calls. It uses the connector without its `pandas` extra and
+declares pandas and PyArrow itself; the connector's Python 3.14 extra limits
+PyArrow to below 24, incompatible with this snapshot. Only 3.13 was tested.
+
+Of 44 packages shared by this test environment and the root lock, 41 matched.
+The exceptions are required by `pipelinewise-singer-python==1.3.0`:
+
+| Package | Target | Root lock | Singer requirement |
+| --- | --- | --- | --- |
+| backoff | 1.10.0 | 2.2.1 | ==1.10.0 |
+| jsonschema | 3.2.0 | 4.26.0 | ==3.2.0 |
+| pytz | 2020.5 | 2026.6 | <2021.0 |
+
+The remaining target-only versions in this environment were astroid 4.4.0,
+ciso8601 2.4.1, dill 0.4.1, inflection 0.5.1, isort 9.0.2, mccabe 0.7.0,
+pipelinewise-singer-python 1.3.0, pipelinewise-target-snowflake 2.3.0,
+pylint 4.1.5, pyrsistent 0.20.0 and simplejson 3.17.2. These are not pinned
+by the shared-version constraints; `pip list --format=freeze` records the
+current full environment. The root lock is experimental and may change.
+
+The following reviewed tests use synthetic local files and mocked S3; they do
+not use credentials or contact Snowflake/AWS. The implementer reported 15
+passing tests for this selection:
+
+```bash
+PYTHONPATH="$PWD" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ../target-snowflake-venv313/bin/python -m pytest -c /dev/null --rootdir=. -q -p pytest_cov \
+  tests/unit/file_formats/test_parquet.py tests/unit/test_s3_encryption_offline.py \
+  tests/unit/test_file_format.py \
+  tests/unit/test_db_sync.py::TestDBSync::test_config_validation \
+  tests/unit/test_db_sync.py::TestDBSync::test_column_type_mapping \
+  tests/unit/test_db_sync.py::TestDBSync::test_column_trans \
+  tests/unit/test_db_sync.py::TestDBSync::test_create_query_tag \
+  --cov=target_snowflake.file_formats.parquet \
+  --cov=target_snowflake.upload_clients.s3_upload_client --cov-report=term-missing
+```
+
+Parquet round trips cover gzip, flattening and nulls; incompatible mixed values
+must fail and remove the temporary file. The S3 test uses the real connector
+internal encryption/decryption helpers and a mocked upload, including upload
+failure cleanup. This does **not** establish Snowflake/S3 interoperability,
+all Arrow data-type semantics, production readiness, or future connector-private
+API stability. Coverage in this command is limited to the two named modules and
+the selected tests, not the entire plugin or the overall thresholds in the Dagster
+repository's `docs/TESTING.md`. Upstream's `pytz` emits a Python deprecation
+warning, and this pytest run reports a NumPy reload warning originating at joblib import; its
+cause and potential impact remain uninvestigated. The checkout's existing
+license files and notices are unchanged.
+
 First, make sure Python 3 is installed on your system or follow these
 installation instructions for [Mac](http://docs.python-guide.org/en/latest/starting/install3/osx/) or
 [Ubuntu](https://www.digitalocean.com/community/tutorials/how-to-install-python-3-and-set-up-a-local-programming-environment-on-ubuntu-16-04).

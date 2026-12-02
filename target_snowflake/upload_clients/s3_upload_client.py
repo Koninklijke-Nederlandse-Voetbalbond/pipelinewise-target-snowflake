@@ -4,6 +4,7 @@ S3 Upload Client
 import os
 import boto3
 import datetime
+from typing import Optional
 
 from snowflake.connector.encryption_util import SnowflakeEncryptionUtil
 from snowflake.connector.storage_client import SnowflakeFileEncryptionMaterial
@@ -44,8 +45,20 @@ class S3UploadClient(BaseUploadClient):
                                   region_name=config.get('s3_region_name'),
                                   endpoint_url=config.get('s3_endpoint_url'))
 
-    def upload_file(self, file, stream, temp_dir=None):
-        """Upload file to an external snowflake stage on s3"""
+    def upload_file(self, file: str, stream: str, temp_dir: Optional[str] = None) -> str:
+        """Upload a file to an external Snowflake stage on S3.
+
+        Args:
+            file: Local file to upload.
+            stream: Stream name used in the S3 key.
+            temp_dir: Directory for the temporary encrypted file, if enabled.
+
+        Returns:
+            The S3 object key.
+
+        The encrypted temporary file is removed after an upload attempt, including
+        failures. A cleanup error may replace an upload error.
+        """
         # Generating key in S3 bucket
         bucket = self.connection_config['s3_bucket']
         s3_acl = self.connection_config.get('s3_acl')
@@ -78,10 +91,11 @@ class S3UploadClient(BaseUploadClient):
                 'x-amz-key': encryption_metadata.key,
                 'x-amz-iv': encryption_metadata.iv
             }
-            self.s3_client.upload_file(encrypted_file, bucket, s3_key, ExtraArgs=extra_args)
-
-            # Remove the uploaded encrypted file
-            os.remove(encrypted_file)
+            try:
+                self.s3_client.upload_file(encrypted_file, bucket, s3_key, ExtraArgs=extra_args)
+            finally:
+                # Do not leave temporary encrypted files behind after a failed upload.
+                os.remove(encrypted_file)
 
         # Upload to S3 without encrypting
         else:
