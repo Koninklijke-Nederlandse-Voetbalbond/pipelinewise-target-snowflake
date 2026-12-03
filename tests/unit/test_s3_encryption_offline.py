@@ -12,6 +12,20 @@ from snowflake.connector.storage_client import SnowflakeFileEncryptionMaterial
 from target_snowflake.upload_clients.s3_upload_client import S3UploadClient
 
 
+@pytest.mark.parametrize('acl', [None, 'bucket-owner-full-control'])
+def test_unencrypted_upload_offline(tmp_path: Path, acl: str | None) -> None:
+    """Upload a local file through the mocked unencrypted path, with optional ACL."""
+    source = tmp_path / 'batch.csv'
+    source.write_bytes(b'local synthetic record\n')
+    fake_s3 = Mock()
+    with patch.object(S3UploadClient, '_create_s3_client', return_value=fake_s3):
+        client = S3UploadClient({'s3_bucket': 'offline', 's3_acl': acl})
+    key = client.upload_file(str(source), 'stream', temp_dir=str(tmp_path))
+    fake_s3.upload_file.assert_called_once_with(
+        str(source), 'offline', key, ExtraArgs={'ACL': acl} if acl else None)
+    assert source.exists()
+
+
 @pytest.mark.parametrize('fail_upload', [False, True])
 def test_encrypted_upload_offline(tmp_path: Path, fail_upload: bool) -> None:
     """Encrypt and decrypt locally while mocking S3 success and failure."""
